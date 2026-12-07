@@ -1,0 +1,1072 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Vision-Guard // Edge Proctor Console</title>
+  
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          colors: {
+            guard: {
+              bg: '#05070d',
+              card: '#0c111d',
+              border: '#172238',
+              accent: '#06b6d4',
+              emerald: '#10b981',
+              amber: '#f59e0b',
+              crimson: '#ef4444'
+            }
+          },
+          fontFamily: {
+            mono: ['JetBrains Mono', 'ui-monospace', 'SFMono-Regular', 'Menlo', 'monospace'],
+            sans: ['Inter', 'system-ui', 'sans-serif']
+          }
+        }
+      }
+    }
+  </script>
+  
+  <!-- Lucide Icons -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+  
+  <!-- Canvas Gauge / Mesh helpers -->
+  <style>
+    @keyframes pulse-ring {
+      0% { transform: scale(0.95); opacity: 0.8; }
+      50% { transform: scale(1.05); opacity: 0.3; }
+      100% { transform: scale(0.95); opacity: 0.8; }
+    }
+    .glow-red {
+      box-shadow: 0 0 25px rgba(239, 68, 68, 0.45);
+      border-color: rgba(239, 68, 68, 0.8);
+    }
+    .glow-cyan {
+      box-shadow: 0 0 25px rgba(6, 182, 212, 0.4);
+      border-color: rgba(6, 182, 212, 0.8);
+    }
+    .glow-amber {
+      box-shadow: 0 0 25px rgba(245, 158, 11, 0.4);
+      border-color: rgba(245, 158, 11, 0.8);
+    }
+    .glow-emerald {
+      box-shadow: 0 0 20px rgba(16, 185, 129, 0.35);
+      border-color: rgba(16, 185, 129, 0.7);
+    }
+    /* Custom scanline overlay for cybernetic feel */
+    .scanlines {
+      background: linear-gradient(
+        rgba(18, 16, 16, 0) 50%, 
+        rgba(0, 0, 0, 0.25) 50%
+      ), linear-gradient(
+        90deg,
+        rgba(255, 0, 0, 0.03),
+        rgba(0, 255, 0, 0.01),
+        rgba(0, 0, 255, 0.03)
+      );
+      background-size: 100% 3px, 6px 100%;
+      pointer-events: none;
+    }
+  </style>
+</head>
+
+<body class="bg-guard-bg text-slate-100 font-sans min-h-screen overflow-x-hidden selection:bg-cyan-500/30">
+
+  <!-- Top Notification Toast Bar -->
+  <div id="toast-container" class="fixed top-4 right-4 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+  <!-- Header -->
+  <header class="border-b border-guard-border bg-guard-card/80 backdrop-blur-md sticky top-0 z-40 px-6 py-3">
+    <div class="max-w-[1700px] mx-auto flex flex-wrap items-center justify-between gap-4">
+      
+      <!-- Brand & Status -->
+      <div class="flex items-center gap-4">
+        <div class="relative flex items-center justify-center w-11 h-11 rounded-xl bg-gradient-to-br from-cyan-500/20 to-blue-600/30 border border-cyan-500/40">
+          <i data-lucide="shield-alert" class="w-6 h-6 text-cyan-400"></i>
+          <span class="absolute -top-1 -right-1 flex h-3 w-3">
+            <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
+            <span class="relative inline-flex rounded-full h-3 w-3 bg-emerald-500"></span>
+          </span>
+        </div>
+        <div>
+          <div class="flex items-center gap-2">
+            <h1 class="text-xl font-bold tracking-tight bg-gradient-to-r from-white via-slate-200 to-cyan-300 bg-clip-text text-transparent">
+              VISION-GUARD
+            </h1>
+            <span class="text-[10px] font-mono px-2 py-0.5 rounded bg-cyan-950/80 text-cyan-400 border border-cyan-800/60 uppercase">
+              v2.4 Core
+            </span>
+          </div>
+          <p class="text-xs text-slate-400 font-mono flex items-center gap-2">
+            <span>EDGE AI TELEMETRY CLUSTER</span>
+            <span class="text-slate-600">•</span>
+            <span id="socket-badge" class="text-emerald-400 font-semibold flex items-center gap-1">
+              <span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span> WS: CONNECTED (LOCAL)
+            </span>
+          </p>
+        </div>
+      </div>
+
+      <!-- Quick Room Overview Stats -->
+      <div class="flex items-center gap-3">
+        <div class="px-3.5 py-1.5 rounded-lg bg-guard-bg border border-guard-border flex items-center gap-2.5">
+          <i data-lucide="layout-grid" class="w-4 h-4 text-cyan-400"></i>
+          <div>
+            <div class="text-[10px] text-slate-400 uppercase font-mono leading-none">Total Desks</div>
+            <div class="text-sm font-bold text-white font-mono" id="stat-total-desks">06</div>
+          </div>
+        </div>
+
+        <div class="px-3.5 py-1.5 rounded-lg bg-guard-bg border border-guard-border flex items-center gap-2.5">
+          <i data-lucide="user-check" class="w-4 h-4 text-emerald-400"></i>
+          <div>
+            <div class="text-[10px] text-slate-400 uppercase font-mono leading-none">Monitored</div>
+            <div class="text-sm font-bold text-emerald-400 font-mono" id="stat-active-desks">06 Active</div>
+          </div>
+        </div>
+
+        <div class="px-3.5 py-1.5 rounded-lg bg-guard-bg border border-guard-border flex items-center gap-2.5">
+          <i data-lucide="alert-triangle" class="w-4 h-4 text-crimson"></i>
+          <div>
+            <div class="text-[10px] text-slate-400 uppercase font-mono leading-none">Incidents</div>
+            <div class="text-sm font-bold text-crimson font-mono" id="stat-violation-count">01 Flagged</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- System Telemetry & Clock -->
+      <div class="flex items-center gap-4 border-l border-guard-border pl-4">
+        <div class="text-right hidden sm:block">
+          <div id="live-clock" class="text-sm font-mono font-bold tracking-wider text-slate-200">12:00:00 PM</div>
+          <div class="text-[10px] text-slate-400 font-mono">LATENCY: <span id="ping-badge" class="text-emerald-400 font-semibold">12ms</span></div>
+        </div>
+
+        <!-- Master Sound Switch -->
+        <button id="toggle-audio-btn" onclick="toggleAudioAlarm()" class="px-3 py-2 rounded-lg bg-guard-border hover:bg-slate-800 transition flex items-center gap-2 text-xs font-mono text-slate-300 border border-slate-700/60" title="Toggle audio synth alert">
+          <i id="audio-icon" data-lucide="volume-2" class="w-4 h-4 text-cyan-400"></i>
+          <span id="audio-label">SIREN: ON</span>
+        </button>
+
+        <button onclick="simulateIncident()" class="px-3 py-2 rounded-lg bg-gradient-to-r from-red-600 to-rose-700 hover:from-red-500 hover:to-rose-600 text-white font-mono text-xs font-semibold shadow-lg shadow-red-950/40 flex items-center gap-1.5 transition">
+          <i data-lucide="zap" class="w-3.5 h-3.5"></i>
+          <span>TEST BREACH</span>
+        </button>
+      </div>
+
+    </div>
+  </header>
+
+  <!-- Main Workstation Layout -->
+  <main class="max-w-[1700px] mx-auto p-6 space-y-6">
+
+    <!-- Top Row: Active Camera Hub & Telemetry Gauges -->
+    <div class="grid grid-cols-1 xl:grid-cols-12 gap-6">
+
+      <!-- Interactive Main Video Feed (8 cols on large screens) -->
+      <div class="xl:col-span-8 flex flex-col gap-3">
+        
+        <!-- Video Screen Card -->
+        <div class="relative bg-guard-card border border-guard-border rounded-2xl overflow-hidden shadow-2xl flex flex-col group" id="main-monitor-box">
+          
+          <!-- Top Stream Sub-Header -->
+          <div class="px-5 py-3 border-b border-guard-border bg-slate-950/70 flex items-center justify-between text-xs font-mono z-20">
+            <div class="flex items-center gap-3">
+              <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-red-500/10 text-red-400 border border-red-500/30 font-semibold text-[11px]">
+                <span class="w-2 h-2 rounded-full bg-red-500 animate-ping"></span> REC STREAM
+              </span>
+              <span class="text-slate-300 font-bold" id="current-desk-label">DESK-04 // STU-042 (Sarah Jenkins)</span>
+            </div>
+            <div class="flex items-center gap-4 text-slate-400">
+              <span>FPS: <strong class="text-cyan-400" id="fps-counter">29.4</strong></span>
+              <span>RES: <strong class="text-slate-200">1280x720</strong></span>
+              <span class="text-slate-500">|</span>
+              <button onclick="toggleWireframe()" class="hover:text-cyan-300 transition flex items-center gap-1 text-[11px]">
+                <i data-lucide="eye" class="w-3 h-3"></i> 
+                <span id="wireframe-btn-text">MESH: ON</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- The Video Canvas / Feed Container -->
+          <div class="relative w-full aspect-video bg-black flex items-center justify-center overflow-hidden">
+            
+            <!-- Real or Simulated Stream Feed -->
+            <img id="ws-video-stream" src="" class="absolute inset-0 w-full h-full object-cover hidden" alt="Backend Stream">
+            
+            <!-- High-Tech Synthetic Video Simulator (Used when WS is idle or standalone) -->
+            <canvas id="simulator-canvas" class="w-full h-full object-cover block"></canvas>
+            
+            <!-- FaceMesh Wireframe Overlay Canvas -->
+            <canvas id="overlay-canvas" class="absolute inset-0 w-full h-full pointer-events-none z-10"></canvas>
+
+            <!-- Retro Cyber Scanline overlay -->
+            <div class="scanlines absolute inset-0 z-10 opacity-70"></div>
+
+            <!-- Dynamic HUD Badges & Indicators -->
+            <div class="absolute top-4 left-4 z-20 flex flex-col gap-2">
+              <div id="status-pill" class="px-4 py-1.5 rounded-full text-xs font-mono font-bold tracking-widest uppercase transition-all duration-300 bg-emerald-500/20 text-emerald-400 border border-emerald-500/60 glow-emerald flex items-center gap-2">
+                <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+                <span id="status-text">FOCUSED (ATTENTIVE)</span>
+              </div>
+              
+              <div id="strike-badge" class="hidden px-2.5 py-0.5 rounded bg-crimson/20 border border-crimson/60 text-crimson text-[10px] font-mono font-semibold">
+                WARNING STRIKE ACTIVE
+              </div>
+            </div>
+
+            <!-- Bottom Left Bounding Box & Euler Gaze Vectors HUD -->
+            <div class="absolute bottom-4 left-4 z-20 bg-slate-950/85 backdrop-blur-md p-3 rounded-xl border border-guard-border/80 text-xs font-mono space-y-1.5 pointer-events-none">
+              <div class="text-[10px] text-cyan-400 uppercase tracking-wider font-bold flex items-center gap-1.5">
+                <i data-lucide="compass" class="w-3 h-3"></i> 3D POSE ESTIMATION (SOLVEPNP)
+              </div>
+              <div class="grid grid-cols-3 gap-3 pt-1 text-[11px]">
+                <div>YAW: <span id="hud-yaw" class="font-bold text-white">-3.2°</span></div>
+                <div>PITCH: <span id="hud-pitch" class="font-bold text-white">-1.4°</span></div>
+                <div>ROLL: <span id="hud-roll" class="font-bold text-slate-300">0.8°</span></div>
+              </div>
+            </div>
+
+            <!-- Bottom Right Pen Drop Grace Pill -->
+            <div id="grace-pill" class="absolute bottom-4 right-4 z-20 hidden bg-amber-500/20 border border-amber-500/80 px-3.5 py-1.5 rounded-xl text-amber-300 font-mono text-xs flex items-center gap-2 animate-bounce">
+              <i data-lucide="clock" class="w-4 h-4"></i>
+              <span>RETRIEVAL GRACE: <strong id="grace-timer">3.8s</strong></span>
+            </div>
+
+          </div>
+
+          <!-- Proctor Interactive Remote Control Panel -->
+          <div class="p-4 bg-guard-card/95 border-t border-guard-border flex flex-wrap items-center justify-between gap-3 z-20">
+            <div class="flex items-center gap-2">
+              <button onclick="triggerAction('MUTE_AUDIO')" class="px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 border border-guard-border hover:border-slate-600 text-xs font-mono text-slate-200 transition flex items-center gap-2">
+                <i data-lucide="mic-off" class="w-3.5 h-3.5 text-cyan-400"></i>
+                <span>Mute Audio</span>
+              </button>
+
+              <button onclick="triggerAction('MANUAL_SNAPSHOT')" class="px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 border border-guard-border hover:border-slate-600 text-xs font-mono text-slate-200 transition flex items-center gap-2">
+                <i data-lucide="camera" class="w-3.5 h-3.5 text-emerald-400"></i>
+                <span>Capture Snapshot</span>
+              </button>
+
+              <button onclick="triggerAction('REQUEST_RECALIBRATION')" class="px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 border border-guard-border hover:border-slate-600 text-xs font-mono text-slate-200 transition flex items-center gap-2">
+                <i data-lucide="rotate-ccw" class="w-3.5 h-3.5 text-amber-400"></i>
+                <span>Re-Calibrate</span>
+              </button>
+            </div>
+
+            <div class="flex items-center gap-2">
+              <button onclick="issueWarningStrike()" class="px-4 py-2 rounded-xl bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/40 text-amber-400 hover:text-amber-300 text-xs font-mono font-semibold transition flex items-center gap-1.5">
+                <i data-lucide="flag" class="w-3.5 h-3.5"></i>
+                <span>Issue Strike</span>
+              </button>
+
+              <button onclick="terminateExamSession()" class="px-4 py-2 rounded-xl bg-red-600/20 hover:bg-red-600/30 border border-red-500/50 text-red-400 hover:text-red-300 text-xs font-mono font-semibold transition flex items-center gap-1.5">
+                <i data-lucide="octagon-alert" class="w-3.5 h-3.5"></i>
+                <span>Terminate Exam</span>
+              </button>
+            </div>
+          </div>
+
+        </div>
+
+      </div>
+
+      <!-- Right 4 Columns: Live Telemetry Gauges, Integrity Donut & Physics -->
+      <div class="xl:col-span-4 flex flex-col gap-5">
+        
+        <!-- Integrity Score & Status Ring -->
+        <div class="bg-guard-card border border-guard-border rounded-2xl p-6 relative overflow-hidden flex flex-col justify-between">
+          <div class="flex justify-between items-start">
+            <div>
+              <span class="text-xs font-mono text-slate-400 uppercase tracking-widest font-semibold">Integrity Index</span>
+              <h3 class="text-xl font-bold text-white mt-1">Student Trust Score</h3>
+            </div>
+            <span id="grade-pill" class="px-2.5 py-0.5 rounded text-xs font-mono font-bold bg-emerald-500/20 text-emerald-400 border border-emerald-500/40">
+              GRADE A+
+            </span>
+          </div>
+
+          <!-- Score Radial / Large Graphic -->
+          <div class="my-6 flex items-center justify-center gap-8">
+            <div class="relative w-36 h-36 flex items-center justify-center">
+              <svg class="w-full h-full transform -rotate-90">
+                <circle cx="72" cy="72" r="58" stroke="currentColor" stroke-width="10" class="text-slate-800" fill="transparent" />
+                <circle id="score-circle" cx="72" cy="72" r="58" stroke="currentColor" stroke-width="10" class="text-emerald-400 transition-all duration-700 ease-out" fill="transparent" stroke-dasharray="364.4" stroke-dashoffset="0" stroke-linecap="round" />
+              </svg>
+              <div class="absolute inset-0 flex flex-col items-center justify-center font-mono">
+                <span id="big-integrity-score" class="text-4xl font-extrabold text-white">100</span>
+                <span class="text-[10px] text-slate-400 uppercase tracking-wider">/ 100 PTS</span>
+              </div>
+            </div>
+
+            <!-- Traffic Light Mini Tower -->
+            <div class="flex flex-col gap-3 p-3 rounded-xl bg-slate-950/80 border border-guard-border">
+              <div id="tower-green" class="w-7 h-7 rounded-full bg-emerald-500 border border-emerald-300 glow-emerald flex items-center justify-center text-[9px] font-mono text-black font-bold">OK</div>
+              <div id="tower-amber" class="w-7 h-7 rounded-full bg-amber-500/20 border border-amber-500/40 flex items-center justify-center text-[9px] font-mono text-amber-500">WRN</div>
+              <div id="tower-red" class="w-7 h-7 rounded-full bg-red-500/20 border border-red-500/40 flex items-center justify-center text-[9px] font-mono text-red-500">ALT</div>
+            </div>
+          </div>
+
+          <div class="text-xs font-mono text-slate-400 flex items-center justify-between border-t border-guard-border/80 pt-3">
+            <span>Violations Logged: <strong id="student-violation-count" class="text-slate-200">0</strong></span>
+            <span>Grace Drops Used: <strong id="retrieval-stat" class="text-cyan-400">0/5</strong></span>
+          </div>
+        </div>
+
+        <!-- 3D Orientation & Dynamic Biological Motion Vector Gauges -->
+        <div class="bg-guard-card border border-guard-border rounded-2xl p-5 space-y-4">
+          <div class="flex items-center justify-between border-b border-guard-border/80 pb-3">
+            <span class="text-xs font-mono text-slate-300 font-semibold uppercase flex items-center gap-2">
+              <i data-lucide="activity" class="w-4 h-4 text-cyan-400"></i> Pose Vectors & Micro-Motion
+            </span>
+            <span class="text-[11px] font-mono text-slate-500">LIVE SENSOR EMA</span>
+          </div>
+
+          <!-- Yaw Bar (Gaze Left/Right) -->
+          <div class="space-y-1 font-mono text-xs">
+            <div class="flex justify-between text-slate-400">
+              <span>HEAD YAW (Azimuth)</span>
+              <span id="val-yaw" class="text-white font-bold">-3.2°</span>
+            </div>
+            <div class="w-full h-2 rounded-full bg-slate-800 relative overflow-hidden flex">
+              <div class="w-1/2 h-full bg-transparent flex justify-end">
+                <div id="bar-yaw-left" class="bg-cyan-400 h-full w-0 transition-all duration-150 rounded-l"></div>
+              </div>
+              <div class="w-0.5 h-full bg-slate-500 z-10"></div>
+              <div class="w-1/2 h-full bg-transparent">
+                <div id="bar-yaw-right" class="bg-cyan-400 h-full w-0 transition-all duration-150 rounded-r"></div>
+              </div>
+            </div>
+            <div class="flex justify-between text-[10px] text-slate-600">
+              <span>-45° (LEFT)</span>
+              <span>0° (NEUTRAL)</span>
+              <span>+45° (RIGHT)</span>
+            </div>
+          </div>
+
+          <!-- Pitch Bar (Head Up/Down) -->
+          <div class="space-y-1 font-mono text-xs">
+            <div class="flex justify-between text-slate-400">
+              <span>HEAD PITCH (Elevation)</span>
+              <span id="val-pitch" class="text-white font-bold">-1.4°</span>
+            </div>
+            <div class="w-full h-2 rounded-full bg-slate-800 relative overflow-hidden flex">
+              <div class="w-1/2 h-full bg-transparent flex justify-end">
+                <div id="bar-pitch-down" class="bg-emerald-400 h-full w-0 transition-all duration-150 rounded-l"></div>
+              </div>
+              <div class="w-0.5 h-full bg-slate-500 z-10"></div>
+              <div class="w-1/2 h-full bg-transparent">
+                <div id="bar-pitch-up" class="bg-amber-400 h-full w-0 transition-all duration-150 rounded-r"></div>
+              </div>
+            </div>
+            <div class="flex justify-between text-[10px] text-slate-600">
+              <span>-30° (WRITING)</span>
+              <span>0°</span>
+              <span>+30° (CEILING)</span>
+            </div>
+          </div>
+
+          <!-- Biological Micro-Movement & Motion -->
+          <div class="space-y-1 font-mono text-xs pt-1">
+            <div class="flex justify-between text-slate-400">
+              <span>DESK MOTION ACTIVITY</span>
+              <span id="val-motion" class="text-cyan-400 font-bold">14.2%</span>
+            </div>
+            <div class="w-full h-2 rounded-full bg-slate-800 overflow-hidden">
+              <div id="bar-motion" class="h-full bg-gradient-to-r from-cyan-500 to-blue-500 rounded-full transition-all duration-150 w-[14%]"></div>
+            </div>
+            <div class="flex justify-between text-[10px] text-slate-500">
+              <span>IDLE / READING</span>
+              <span>ACTIVE WRITING</span>
+              <span>EXIT SHIFT</span>
+            </div>
+          </div>
+
+        </div>
+
+      </div>
+
+    </div>
+
+    <!-- Bottom Row: Multi-Desk Classroom Grid (6 Desks) + Real-time Audit Timeline -->
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+
+      <!-- Multi-Desk Classroom Overview (7 Cols) -->
+      <div class="lg:col-span-7 bg-guard-card border border-guard-border rounded-2xl p-5 space-y-4">
+        <div class="flex items-center justify-between">
+          <div class="flex items-center gap-2">
+            <i data-lucide="grid" class="w-4 h-4 text-cyan-400"></i>
+            <h2 class="text-sm font-bold font-mono text-white uppercase tracking-wider">Exam Hall Monitor (Room B-104)</h2>
+          </div>
+          <span class="text-xs font-mono text-slate-400">CLICK CARD TO SWITCH CAMERA</span>
+        </div>
+
+        <!-- 6 Desk Grid -->
+        <div class="grid grid-cols-2 sm:grid-cols-3 gap-3.5" id="desk-grid">
+          <!-- Populated by JavaScript -->
+        </div>
+      </div>
+
+      <!-- Real-time Incident Audit Log Panel (5 Cols) -->
+      <div class="lg:col-span-5 bg-guard-card border border-guard-border rounded-2xl p-5 flex flex-col justify-between">
+        <div class="flex items-center justify-between border-b border-guard-border/80 pb-3">
+          <div class="flex items-center gap-2">
+            <i data-lucide="file-text" class="w-4 h-4 text-amber-400"></i>
+            <h2 class="text-sm font-bold font-mono text-white uppercase tracking-wider">Audit Trail & Incident Log</h2>
+          </div>
+          <button onclick="clearLogs()" class="text-[11px] font-mono text-slate-400 hover:text-slate-200 transition">CLEAR</button>
+        </div>
+
+        <!-- Timeline Log Items (Scrollable) -->
+        <div id="audit-log-container" class="my-3 space-y-2.5 max-h-72 overflow-y-auto pr-1">
+          <!-- Dynamic Items inserted here -->
+        </div>
+
+        <!-- Audit Summary Footer -->
+        <div class="pt-3 border-t border-guard-border/80 flex items-center justify-between text-xs font-mono text-slate-400">
+          <span>EVIDENCE REPO: <strong class="text-slate-200">SQLite / /evidence</strong></span>
+          <button onclick="exportAuditJSON()" class="text-cyan-400 hover:underline flex items-center gap-1">
+            <i data-lucide="download" class="w-3 h-3"></i> Export JSON
+          </button>
+        </div>
+      </div>
+
+    </div>
+
+  </main>
+
+  <!-- Interactive JavaScript Engine -->
+  <script>
+    // Initialize Lucide Icons
+    lucide.createIcons();
+
+    // --------------------------------------------------------------------------
+    // State & Mock Classroom Store
+    // --------------------------------------------------------------------------
+    let audioAlarmEnabled = true;
+    let showWireframe = true;
+    let selectedDeskId = "DESK-04";
+
+    const desks = [
+      { id: "DESK-01", student: "Aarav Sharma", status: "FOCUSED", score: 98, yaw: 1.1, pitch: -2.3, violation: "NONE", traffic: "green", drops: "0/5" },
+      { id: "DESK-02", student: "Priya Patel", status: "WRITING", score: 100, yaw: -2.4, pitch: -16.2, violation: "NONE", traffic: "cyan", drops: "1/5" },
+      { id: "DESK-03", student: "Rohan Verma", status: "FOCUSED", score: 94, yaw: 3.5, pitch: -3.1, violation: "NONE", traffic: "green", drops: "0/5" },
+      { id: "DESK-04", student: "Sarah Jenkins", status: "FOCUSED", score: 100, yaw: -3.2, pitch: -1.4, violation: "NONE", traffic: "green", drops: "0/5" },
+      { id: "DESK-05", student: "Devendra K.", status: "WARNING", score: 85, yaw: 19.8, pitch: -4.0, violation: "HEAD_RIGHT", traffic: "amber", drops: "2/5" },
+      { id: "DESK-06", student: "Zainab Malik", status: "FOCUSED", score: 96, yaw: -0.5, pitch: -1.0, violation: "NONE", traffic: "green", drops: "0/5" },
+    ];
+
+    let auditLogs = [
+      { id: 1, desk: "DESK-05", student: "Devendra K.", type: "HEAD_RIGHT", time: "12:14:02", snap: "https://placehold.co/80x50/1e293b/f8fafc?text=Turn+19deg", badge: "WARNING" },
+      { id: 2, desk: "DESK-02", student: "Priya Patel", type: "WRITING_START", time: "12:10:45", snap: "https://placehold.co/80x50/1e293b/f8fafc?text=Head+Down", badge: "WRITING" },
+      { id: 3, desk: "DESK-04", student: "Sarah Jenkins", type: "PROCTOR_CONNECT", time: "12:00:10", snap: "https://placehold.co/80x50/1e293b/f8fafc?text=Initial", badge: "RESOLVED" }
+    ];
+
+    // --------------------------------------------------------------------------
+    // Web Audio Synthesizer (Zero external sound assets)
+    // --------------------------------------------------------------------------
+    let audioCtx = null;
+    function playBeep(type = "alert") {
+      if (!audioAlarmEnabled) return;
+      try {
+        if (!audioCtx) {
+          audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        }
+        if (audioCtx.state === 'suspended') {
+          audioCtx.resume();
+        }
+        
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+
+        if (type === "alert") {
+          osc.type = "sawtooth";
+          osc.frequency.setValueAtTime(880, audioCtx.currentTime); // High pitch alarm
+          osc.frequency.exponentialRampToValueAtTime(440, audioCtx.currentTime + 0.28);
+          gain.gain.setValueAtTime(0.18, audioCtx.currentTime);
+          gain.gain.linearRampToValueAtTime(0.01, audioCtx.currentTime + 0.28);
+          osc.start();
+          osc.stop(audioCtx.currentTime + 0.3);
+        } else {
+          osc.type = "sine";
+          osc.frequency.setValueAtTime(587.33, audioCtx.currentTime); // D5 chime
+          gain.gain.setValueAtTime(0.1, audioCtx.currentTime);
+          gain.gain.linearRampToValueAtTime(0.01, audioCtx.currentTime + 0.15);
+          osc.start();
+          osc.stop(audioCtx.currentTime + 0.16);
+        }
+      } catch (e) {
+        console.warn("Audio Context blocked:", e);
+      }
+    }
+
+    function toggleAudioAlarm() {
+      audioAlarmEnabled = !audioAlarmEnabled;
+      const label = document.getElementById("audio-label");
+      const icon = document.getElementById("audio-icon");
+      if (audioAlarmEnabled) {
+        label.innerText = "SIREN: ON";
+        icon.setAttribute("data-lucide", "volume-2");
+        showToast("Audio Sirens Activated", "emerald");
+      } else {
+        label.innerText = "SIREN: MUTED";
+        icon.setAttribute("data-lucide", "volume-x");
+        showToast("Audio Sirens Muted", "amber");
+      }
+      lucide.createIcons();
+    }
+
+    // --------------------------------------------------------------------------
+    // WebSocket Client Connector (Connects to python server.py)
+    // --------------------------------------------------------------------------
+    let ws = null;
+    let isLiveWsActive = false;
+
+    function connectWebSocket() {
+      const socketUrl = `ws://${window.location.host}/ws/proctor`;
+      try {
+        ws = new WebSocket(socketUrl);
+      } catch (err) {
+        setupSimulationMode();
+        return;
+      }
+
+      ws.onopen = () => {
+        isLiveWsActive = true;
+        document.getElementById("socket-badge").innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-ping"></span> WS: LIVE STREAM (PORT 8000)`;
+        document.getElementById("socket-badge").className = "text-emerald-400 font-semibold flex items-center gap-1";
+        document.getElementById("ws-video-stream").classList.remove("hidden");
+        document.getElementById("simulator-canvas").classList.add("hidden");
+        showToast("Real-time Edge Vision Engine Connected", "emerald");
+      };
+
+      ws.onmessage = (event) => {
+        try {
+          const payload = JSON.parse(event.data);
+          if (payload.frame) {
+            document.getElementById("ws-video-stream").src = "data:image/jpeg;base64," + payload.frame;
+          }
+          if (payload.telemetry) {
+            applyTelemetry(payload.telemetry);
+          }
+        } catch (e) {
+          console.error("Frame parse error:", e);
+        }
+      };
+
+      ws.onclose = () => {
+        isLiveWsActive = false;
+        setupSimulationMode();
+      };
+
+      ws.onerror = () => {
+        isLiveWsActive = false;
+        setupSimulationMode();
+      };
+    }
+
+    function setupSimulationMode() {
+      document.getElementById("socket-badge").innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-amber-400"></span> STANDALONE PROTOTYPE SIMULATOR`;
+      document.getElementById("socket-badge").className = "text-amber-400 font-semibold flex items-center gap-1";
+      document.getElementById("ws-video-stream").classList.add("hidden");
+      document.getElementById("simulator-canvas").classList.remove("hidden");
+    }
+
+    // --------------------------------------------------------------------------
+    // Real-time Visualizer & Canvas Mesh Renderer
+    // --------------------------------------------------------------------------
+    const simCanvas = document.getElementById("simulator-canvas");
+    const simCtx = simCanvas.getContext("2d");
+    const overlayCanvas = document.getElementById("overlay-canvas");
+    const overlayCtx = overlayCanvas.getContext("2d");
+
+    function resizeCanvases() {
+      const rect = simCanvas.getBoundingClientRect();
+      simCanvas.width = rect.width || 640;
+      simCanvas.height = rect.height || 360;
+      overlayCanvas.width = simCanvas.width;
+      overlayCanvas.height = simCanvas.height;
+    }
+    window.addEventListener('resize', resizeCanvases);
+    resizeCanvases();
+
+    let simCycle = 0;
+    function renderSimulationLoop() {
+      simCycle += 0.04;
+      const w = simCanvas.width;
+      const h = simCanvas.height;
+
+      // 1. Draw Simulated Camera Test Pattern if not on live WS
+      if (!isLiveWsActive) {
+        // Gradient dark background of student desk
+        const grad = simCtx.createLinearGradient(0, 0, w, h);
+        grad.addColorStop(0, '#0a0f1d');
+        grad.addColorStop(1, '#05070d');
+        simCtx.fillStyle = grad;
+        simCtx.fillRect(0, 0, w, h);
+
+        // Desk surface plane
+        simCtx.fillStyle = '#0f172a';
+        simCtx.fillRect(0, h * 0.65, w, h * 0.35);
+
+        // Answer Sheet
+        simCtx.fillStyle = '#f8fafc';
+        simCtx.beginPath();
+        simCtx.moveTo(w * 0.32, h * 0.72);
+        simCtx.lineTo(w * 0.68, h * 0.72);
+        simCtx.lineTo(w * 0.72, h * 0.98);
+        simCtx.lineTo(w * 0.28, h * 0.98);
+        simCtx.closePath();
+        simCtx.fill();
+
+        // Synthetic Human Silhouette
+        const activeDesk = desks.find(d => d.id === selectedDeskId) || desks[3];
+        const isWriting = activeDesk.status.includes("WRITING");
+        const isAbsent = activeDesk.status.includes("ABSENT");
+
+        if (!isAbsent) {
+          simCtx.save();
+          // Head center
+          const headX = w * 0.5 + Math.sin(simCycle * 0.5) * 8;
+          const headY = isWriting ? h * 0.55 : h * 0.42;
+
+          // Torso / Shoulders
+          simCtx.fillStyle = '#1e293b';
+          simCtx.beginPath();
+          simCtx.ellipse(headX, headY + 110, 85, 60, 0, 0, Math.PI * 2);
+          simCtx.fill();
+
+          // Face
+          simCtx.fillStyle = '#fed7aa'; // Skin tone
+          simCtx.beginPath();
+          simCtx.ellipse(headX, headY, 38, 48, (activeDesk.yaw * Math.PI) / 180, 0, Math.PI * 2);
+          simCtx.fill();
+
+          // Hair (especially visible in deep head-down writing)
+          simCtx.fillStyle = '#18181b';
+          simCtx.beginPath();
+          simCtx.ellipse(headX, headY - 14, 40, isWriting ? 36 : 24, 0, Math.PI, Math.PI * 2);
+          simCtx.fill();
+
+          simCtx.restore();
+        } else {
+          // Empty chair label
+          simCtx.fillStyle = '#ef4444';
+          simCtx.font = 'bold 16px "JetBrains Mono", monospace';
+          simCtx.textAlign = 'center';
+          simCtx.fillText('[!] DESK VACATED - NO HUMAN DETECTED', w * 0.5, h * 0.5);
+        }
+      }
+
+      // 2. Wireframe FaceMesh Overlay
+      overlayCtx.clearRect(0, 0, w, h);
+      if (showWireframe) {
+        const headX = w * 0.5 + Math.sin(simCycle * 0.5) * 8;
+        const currentDesk = desks.find(d => d.id === selectedDeskId) || desks[3];
+        const isWriting = currentDesk.status.includes("WRITING");
+        const isAbsent = currentDesk.status.includes("ABSENT");
+
+        if (!isAbsent) {
+          const headY = isWriting ? h * 0.55 : h * 0.42;
+
+          overlayCtx.strokeStyle = isWriting ? 'rgba(6, 182, 212, 0.45)' : 'rgba(16, 185, 129, 0.45)';
+          overlayCtx.lineWidth = 1;
+
+          // Bounding Box
+          overlayCtx.strokeRect(headX - 55, headY - 65, 110, 135);
+
+          // Top left corner tags
+          overlayCtx.fillStyle = '#06b6d4';
+          overlayCtx.font = '10px "JetBrains Mono", monospace';
+          overlayCtx.fillText('LANDMARKS: 468 [3D]', headX - 55, headY - 72);
+
+          // Simulated 3D Mesh Wireframe polygon
+          overlayCtx.beginPath();
+          overlayCtx.moveTo(headX, headY - 35);
+          overlayCtx.lineTo(headX - 25, headY - 10);
+          overlayCtx.lineTo(headX + 25, headY - 10);
+          overlayCtx.closePath();
+          overlayCtx.stroke();
+
+          // Eye line
+          overlayCtx.beginPath();
+          overlayCtx.moveTo(headX - 28, headY - 8);
+          overlayCtx.lineTo(headX + 28, headY - 8);
+          overlayCtx.stroke();
+
+          // Nose bridge vector
+          overlayCtx.strokeStyle = '#ef4444';
+          overlayCtx.lineWidth = 2;
+          overlayCtx.beginPath();
+          overlayCtx.moveTo(headX, headY);
+          overlayCtx.lineTo(headX + currentDesk.yaw * 2.2, headY + currentDesk.pitch * 2.0);
+          overlayCtx.stroke();
+        }
+      }
+
+      requestAnimationFrame(renderSimulationLoop);
+    }
+
+    function toggleWireframe() {
+      showWireframe = !showWireframe;
+      document.getElementById("wireframe-btn-text").innerText = showWireframe ? "MESH: ON" : "MESH: OFF";
+      showToast(showWireframe ? "Wireframe Mesh Preview Activated" : "Wireframe Mesh Hidden", "cyan");
+    }
+
+    // --------------------------------------------------------------------------
+    // Telemetry Applicator (Synchronizes with Python server or GUI simulator)
+    // --------------------------------------------------------------------------
+    function applyTelemetry(t) {
+      if (!t) return;
+
+      const status = t.status || "FOCUSED";
+      const metrics = t.metrics || {};
+      const yaw = metrics.yaw ?? -2.5;
+      const pitch = metrics.pitch ?? -1.0;
+      const motion = metrics.motion ?? 14.2;
+      const score = t.integrity_score ?? 100;
+
+      // Update Desk in Array
+      const targetDesk = desks.find(d => d.id === selectedDeskId);
+      if (targetDesk) {
+        targetDesk.status = status;
+        targetDesk.score = score;
+        targetDesk.yaw = yaw;
+        targetDesk.pitch = pitch;
+        targetDesk.violation = t.violation_type || "NONE";
+      }
+
+      // Update HUD Values
+      document.getElementById("hud-yaw").innerText = `${yaw}°`;
+      document.getElementById("hud-pitch").innerText = `${pitch}°`;
+      document.getElementById("val-yaw").innerText = `${yaw}°`;
+      document.getElementById("val-pitch").innerText = `${pitch}°`;
+      document.getElementById("val-motion").innerText = `${motion}%`;
+      document.getElementById("bar-motion").style.width = `${Math.min(100, motion * 4)}%`;
+
+      // Update Yaw Bidirectional Bar
+      const yawAbs = Math.abs(yaw);
+      if (yaw < 0) {
+        document.getElementById("bar-yaw-left").style.width = `${Math.min(100, (yawAbs / 45) * 100)}%`;
+        document.getElementById("bar-yaw-right").style.width = `0%`;
+      } else {
+        document.getElementById("bar-yaw-right").style.width = `${Math.min(100, (yawAbs / 45) * 100)}%`;
+        document.getElementById("bar-yaw-left").style.width = `0%`;
+      }
+
+      // Update Pitch Bar
+      if (pitch < 0) {
+        document.getElementById("bar-pitch-down").style.width = `${Math.min(100, (Math.abs(pitch) / 30) * 100)}%`;
+        document.getElementById("bar-pitch-up").style.width = `0%`;
+      } else {
+        document.getElementById("bar-pitch-up").style.width = `${Math.min(100, (pitch / 30) * 100)}%`;
+        document.getElementById("bar-pitch-down").style.width = `0%`;
+      }
+
+      // Status Pill Styling
+      const pill = document.getElementById("status-pill");
+      const statusText = document.getElementById("status-text");
+      const monitorBox = document.getElementById("main-monitor-box");
+      const tGreen = document.getElementById("tower-green");
+      const tAmber = document.getElementById("tower-amber");
+      const tRed = document.getElementById("tower-red");
+
+      statusText.innerText = status;
+
+      // Reset glows
+      monitorBox.classList.remove("glow-red", "glow-amber", "glow-cyan", "glow-emerald");
+      tGreen.className = "w-7 h-7 rounded-full bg-emerald-500/20 border border-emerald-500/40 flex items-center justify-center text-[9px] font-mono text-emerald-500";
+      tAmber.className = "w-7 h-7 rounded-full bg-amber-500/20 border border-amber-500/40 flex items-center justify-center text-[9px] font-mono text-amber-500";
+      tRed.className = "w-7 h-7 rounded-full bg-red-500/20 border border-red-500/40 flex items-center justify-center text-[9px] font-mono text-red-500";
+
+      if (status.includes("ALERT") || status.includes("ABSENT") || t.traffic_light?.red) {
+        pill.className = "px-4 py-1.5 rounded-full text-xs font-mono font-bold tracking-widest uppercase bg-crimson/20 text-crimson border border-crimson glow-red flex items-center gap-2 animate-pulse";
+        monitorBox.classList.add("glow-red");
+        tRed.className = "w-7 h-7 rounded-full bg-red-500 border border-red-300 glow-red flex items-center justify-center text-[9px] font-mono text-white font-bold";
+        playBeep("alert");
+      } else if (status.includes("WARNING") || status.includes("SEARCHING") || t.traffic_light?.amber) {
+        pill.className = "px-4 py-1.5 rounded-full text-xs font-mono font-bold tracking-widest uppercase bg-amber-500/20 text-amber-400 border border-amber-500 glow-amber flex items-center gap-2";
+        monitorBox.classList.add("glow-amber");
+        tAmber.className = "w-7 h-7 rounded-full bg-amber-500 border border-amber-300 glow-amber flex items-center justify-center text-[9px] font-mono text-black font-bold";
+      } else if (status.includes("WRITING")) {
+        pill.className = "px-4 py-1.5 rounded-full text-xs font-mono font-bold tracking-widest uppercase bg-cyan-500/20 text-cyan-400 border border-cyan-500 glow-cyan flex items-center gap-2";
+        monitorBox.classList.add("glow-cyan");
+        tGreen.className = "w-7 h-7 rounded-full bg-cyan-500 border border-cyan-300 glow-cyan flex items-center justify-center text-[9px] font-mono text-black font-bold";
+      } else {
+        pill.className = "px-4 py-1.5 rounded-full text-xs font-mono font-bold tracking-widest uppercase bg-emerald-500/20 text-emerald-400 border border-emerald-500/60 glow-emerald flex items-center gap-2";
+        monitorBox.classList.add("glow-emerald");
+        tGreen.className = "w-7 h-7 rounded-full bg-emerald-500 border border-emerald-300 glow-emerald flex items-center justify-center text-[9px] font-mono text-black font-bold";
+      }
+
+      // Grace Pill
+      const gracePill = document.getElementById("grace-pill");
+      if (status.includes("ITEM_RETRIEVAL")) {
+        gracePill.classList.remove("hidden");
+      } else {
+        gracePill.classList.add("hidden");
+      }
+
+      // Score Graphic
+      updateScoreRadial(score);
+      renderDeskGrid();
+    }
+
+    function updateScoreRadial(score) {
+      document.getElementById("big-integrity-score").innerText = score;
+      const circle = document.getElementById("score-circle");
+      const maxCircumference = 2 * Math.PI * 58; // 364.4
+      const offset = maxCircumference - (score / 100) * maxCircumference;
+      circle.style.strokeDashoffset = offset;
+
+      const grade = document.getElementById("grade-pill");
+      if (score >= 90) {
+        circle.setAttribute("class", "text-emerald-400 transition-all duration-700 ease-out");
+        grade.innerText = "GRADE A+";
+        grade.className = "px-2.5 py-0.5 rounded text-xs font-mono font-bold bg-emerald-500/20 text-emerald-400 border border-emerald-500/40";
+      } else if (score >= 75) {
+        circle.setAttribute("class", "text-amber-400 transition-all duration-700 ease-out");
+        grade.innerText = "GRADE B";
+        grade.className = "px-2.5 py-0.5 rounded text-xs font-mono font-bold bg-amber-500/20 text-amber-400 border border-amber-500/40";
+      } else {
+        circle.setAttribute("class", "text-crimson transition-all duration-700 ease-out");
+        grade.innerText = "FLAGGED";
+        grade.className = "px-2.5 py-0.5 rounded text-xs font-mono font-bold bg-red-500/20 text-red-400 border border-red-500/40";
+      }
+    }
+
+    // --------------------------------------------------------------------------
+    // Classroom Desk Switcher & Grid
+    // --------------------------------------------------------------------------
+    function renderDeskGrid() {
+      const grid = document.getElementById("desk-grid");
+      grid.innerHTML = "";
+
+      desks.forEach(desk => {
+        const isSelected = desk.id === selectedDeskId;
+        const card = document.createElement("div");
+        card.className = `p-3.5 rounded-xl border transition-all cursor-pointer select-none ${
+          isSelected 
+            ? 'bg-slate-900 border-cyan-500/80 shadow-lg shadow-cyan-950/40' 
+            : 'bg-guard-card hover:bg-slate-900/60 border-guard-border'
+        }`;
+        card.onclick = () => selectDesk(desk.id);
+
+        let badgeColor = "bg-emerald-500/20 text-emerald-400 border-emerald-500/30";
+        if (desk.status.includes("ALERT") || desk.status.includes("ABSENT")) badgeColor = "bg-red-500/20 text-red-400 border-red-500/30 animate-pulse";
+        else if (desk.status.includes("WARNING")) badgeColor = "bg-amber-500/20 text-amber-400 border-amber-500/30";
+        else if (desk.status.includes("WRITING")) badgeColor = "bg-cyan-500/20 text-cyan-400 border-cyan-500/30";
+
+        card.innerHTML = `
+          <div class="flex justify-between items-start text-xs font-mono mb-2">
+            <span class="font-bold ${isSelected ? 'text-cyan-400' : 'text-slate-200'}">${desk.id}</span>
+            <span class="text-[9px] px-1.5 py-0.5 rounded border ${badgeColor}">${desk.status.split(' ')[0]}</span>
+          </div>
+          <div class="text-xs text-slate-300 font-semibold truncate">${desk.student}</div>
+          <div class="mt-3 flex items-center justify-between text-[11px] font-mono text-slate-400">
+            <span>Score: <strong class="${desk.score < 80 ? 'text-red-400' : 'text-slate-200'}">${desk.score}%</strong></span>
+            <span>${desk.drops}</span>
+          </div>
+          <div class="w-full bg-slate-800 h-1.5 rounded-full mt-2 overflow-hidden">
+            <div class="h-full rounded-full transition-all duration-300 ${desk.score < 80 ? 'bg-red-500' : 'bg-cyan-500'}" style="width: ${desk.score}%"></div>
+          </div>
+        `;
+        grid.appendChild(card);
+      });
+    }
+
+    function selectDesk(id) {
+      selectedDeskId = id;
+      const desk = desks.find(d => d.id === id);
+      if (!desk) return;
+
+      document.getElementById("current-desk-label").innerText = `${desk.id} // ${desk.student}`;
+      applyTelemetry({
+        status: desk.status,
+        integrity_score: desk.score,
+        metrics: { yaw: desk.yaw, pitch: desk.pitch, motion: 12.0, fps: 29.2 }
+      });
+      playBeep("chime");
+      showToast(`Switched view to ${desk.id} (${desk.student})`, "cyan");
+    }
+
+    // --------------------------------------------------------------------------
+    // Real-time Audit Timeline Logger
+    // --------------------------------------------------------------------------
+    function renderAuditLogs() {
+      const container = document.getElementById("audit-log-container");
+      container.innerHTML = "";
+
+      auditLogs.forEach(log => {
+        const item = document.createElement("div");
+        item.className = "p-2.5 rounded-xl bg-slate-950/80 border border-guard-border flex items-center justify-between gap-3 text-xs font-mono hover:border-slate-700 transition";
+
+        let badgeStyle = "text-emerald-400 bg-emerald-500/10 border-emerald-500/30";
+        if (log.badge === "ALERT") badgeStyle = "text-red-400 bg-red-500/10 border-red-500/30 animate-pulse";
+        if (log.badge === "WARNING") badgeStyle = "text-amber-400 bg-amber-500/10 border-amber-500/30";
+        if (log.badge === "WRITING") badgeStyle = "text-cyan-400 bg-cyan-500/10 border-cyan-500/30";
+
+        item.innerHTML = `
+          <div class="flex items-center gap-3">
+            <img src="${log.snap}" class="w-12 h-8 rounded object-cover border border-slate-700" alt="Snap">
+            <div>
+              <div class="flex items-center gap-2">
+                <span class="font-bold text-slate-200">${log.desk}</span>
+                <span class="text-slate-500">•</span>
+                <span class="text-[10px] text-slate-400">${log.student}</span>
+              </div>
+              <div class="text-[10px] text-amber-400 font-semibold">${log.type}</div>
+            </div>
+          </div>
+          <div class="text-right">
+            <span class="text-[9px] px-2 py-0.5 rounded border ${badgeStyle} uppercase font-bold">${log.badge}</span>
+            <div class="text-[10px] text-slate-500 mt-1">${log.time}</div>
+          </div>
+        `;
+        container.appendChild(item);
+      });
+    }
+
+    function addAuditEntry(deskId, studentName, violationType, badgeType) {
+      const now = new Date();
+      const timeStr = now.toTimeString().split(' ')[0];
+      auditLogs.unshift({
+        id: Date.now(),
+        desk: deskId,
+        student: studentName,
+        type: violationType,
+        time: timeStr,
+        snap: `https://placehold.co/80x50/1e293b/ef4444?text=${violationType.substring(0, 10)}`,
+        badge: badgeType
+      });
+      if (auditLogs.length > 25) auditLogs.pop();
+      renderAuditLogs();
+    }
+
+    function clearLogs() {
+      auditLogs = [];
+      renderAuditLogs();
+      showToast("Incident timeline cleared", "cyan");
+    }
+
+    function exportAuditJSON() {
+      const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(auditLogs, null, 2));
+      const downloadAnchor = document.createElement('a');
+      downloadAnchor.setAttribute("href", dataStr);
+      downloadAnchor.setAttribute("download", `vision_guard_audit_${Date.now()}.json`);
+      document.body.appendChild(downloadAnchor);
+      downloadAnchor.click();
+      downloadAnchor.remove();
+      showToast("Audit Log Exported to JSON", "emerald");
+    }
+
+    // --------------------------------------------------------------------------
+    // Proctor Action Triggers
+    // --------------------------------------------------------------------------
+    function triggerAction(actionName) {
+      playBeep("chime");
+      showToast(`Action dispatched: [${actionName}] to ${selectedDeskId}`, "cyan");
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({ action: actionName, desk_id: selectedDeskId }));
+      }
+    }
+
+    function issueWarningStrike() {
+      const desk = desks.find(d => d.id === selectedDeskId);
+      if (!desk) return;
+
+      desk.score = Math.max(0, desk.score - 15);
+      desk.status = "WARNING (STRIKE 1)";
+      addAuditEntry(desk.id, desk.student, "PROCTOR_MANUAL_STRIKE", "WARNING");
+      applyTelemetry({
+        status: desk.status,
+        integrity_score: desk.score,
+        metrics: { yaw: desk.yaw, pitch: desk.pitch }
+      });
+      document.getElementById("strike-badge").classList.remove("hidden");
+      playBeep("alert");
+      showToast(`Warning strike logged for ${desk.id}`, "amber");
+    }
+
+    function terminateExamSession() {
+      const desk = desks.find(d => d.id === selectedDeskId);
+      if (!desk) return;
+
+      desk.score = 0;
+      desk.status = "DISQUALIFIED / TERMINATED";
+      addAuditEntry(desk.id, desk.student, "SESSION_TERMINATED", "ALERT");
+      applyTelemetry({
+        status: desk.status,
+        integrity_score: 0,
+        metrics: { yaw: 0, pitch: 0 }
+      });
+      playBeep("alert");
+      showToast(`CRITICAL: Session terminated for ${desk.id}`, "crimson");
+    }
+
+    function simulateIncident() {
+      const desk = desks.find(d => d.id === selectedDeskId);
+      if (!desk) return;
+
+      desk.yaw = -28.4;
+      desk.status = "ALERT (HEAD_LEFT_EXTREME)";
+      desk.score = Math.max(0, desk.score - 10);
+      addAuditEntry(desk.id, desk.student, "SUSTAINED_GLANCE_LEFT", "ALERT");
+      applyTelemetry({
+        status: desk.status,
+        integrity_score: desk.score,
+        metrics: { yaw: desk.yaw, pitch: desk.pitch, motion: 28.5 }
+      });
+      playBeep("alert");
+      showToast(`Simulation: Breach detected on ${desk.id}`, "crimson");
+    }
+
+    // --------------------------------------------------------------------------
+    // UI Helpers: Notifications & Live Clock
+    // --------------------------------------------------------------------------
+    function showToast(msg, type = "cyan") {
+      const container = document.getElementById("toast-container");
+      const toast = document.createElement("div");
+      let borderColor = "border-cyan-500/80 bg-cyan-950/90 text-cyan-200";
+      if (type === "crimson") borderColor = "border-red-500/80 bg-red-950/90 text-red-200";
+      if (type === "amber") borderColor = "border-amber-500/80 bg-amber-950/90 text-amber-200";
+      if (type === "emerald") borderColor = "border-emerald-500/80 bg-emerald-950/90 text-emerald-200";
+
+      toast.className = `px-4 py-2.5 rounded-xl border ${borderColor} backdrop-blur-md shadow-2xl text-xs font-mono flex items-center gap-2 transform transition-all duration-300 translate-y-[-10px] opacity-0`;
+      toast.innerHTML = `<span class="w-2 h-2 rounded-full bg-current"></span><span>${msg}</span>`;
+
+      container.appendChild(toast);
+      setTimeout(() => {
+        toast.classList.remove("translate-y-[-10px]", "opacity-0");
+      }, 20);
+
+      setTimeout(() => {
+        toast.classList.add("opacity-0", "translate-x-10");
+        setTimeout(() => toast.remove(), 300);
+      }, 3500);
+    }
+
+    function updateClock() {
+      const now = new Date();
+      document.getElementById("live-clock").innerText = now.toTimeString().split(' ')[0] + " UTC";
+    }
+    setInterval(updateClock, 1000);
+    updateClock();
+
+    // --------------------------------------------------------------------------
+    // App Initialization
+    // --------------------------------------------------------------------------
+    window.addEventListener("DOMContentLoaded", () => {
+      renderDeskGrid();
+      renderAuditLogs();
+      renderSimulationLoop();
+      connectWebSocket();
+    });
+  </script>
+</body>
+</html>
